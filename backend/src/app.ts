@@ -1,4 +1,9 @@
-import express, { type ErrorRequestHandler, type Request } from "express";
+import express, {
+  type ErrorRequestHandler,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import helmet from "helmet";
 import { createFirebaseServices } from "./config/firebase.js";
 import { createPlatformRouter } from "./routes/platform.js";
@@ -13,7 +18,7 @@ export function createApp(
 
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use((request, response, next) => {
+  app.use((request: Request, response: Response, next: NextFunction) => {
     const origin = request.header("Origin");
     const configuredOrigin =
       environment.DASHBOARD_ORIGIN?.trim() ||

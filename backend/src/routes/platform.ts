@@ -1427,7 +1427,7 @@ export function createPlatformRouter(
 function requireMerchantApiAuth(
   dependencies: PlatformRouteDependencies,
 ): RequestHandler {
-  return async (request, response, next) => {
+  return async (request, response, next: NextFunction) => {
     const firestore = dependencies.firestore;
     if (!firestore) return serviceUnavailable(response);
     const publicKey = request.header("X-API-Key");
@@ -1470,7 +1470,7 @@ function requireMerchantApiAuth(
 function requireDeviceAuth(
   dependencies: PlatformRouteDependencies,
 ): RequestHandler {
-  return async (request, response, next) => {
+  return async (request, response, next: NextFunction) => {
     const firestore = dependencies.firestore;
     if (!firestore) return serviceUnavailable(response);
     const authorization = request.header("Authorization") ?? "";
