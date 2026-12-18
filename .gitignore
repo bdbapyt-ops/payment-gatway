@@ -8,6 +8,7 @@
 *.keystore
 service-account*.json
 **/*firebase-adminsdk*.json
+/android-app/
 android-app/app/google-services.json
 
 # Node.js
