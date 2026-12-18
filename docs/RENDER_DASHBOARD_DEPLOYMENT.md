@@ -25,9 +25,11 @@ not production payment traffic.
 
 ## Backend service environment variables
 
-The backend service uses `rootDir: backend`, `npm ci && npm run build`,
-`npm start`, and `/health` as its health check. `NODE_ENV=production` is
-configured by the Blueprint and Render supplies `PORT`.
+The backend service uses `rootDir: backend`,
+`npm ci --include=dev && npm run build`, `npm start`, and `/health` as its
+health check. The explicit `--include=dev` is required because the TypeScript
+compiler and Express type declarations are development dependencies, while the
+Blueprint sets `NODE_ENV=production`. Render supplies `PORT`.
 
 | Variable                 | Value                                                                                                                     |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
@@ -89,7 +91,8 @@ secrets, or webhook secrets to `VITE_*` variables.
 
 If creating services manually instead of using the Blueprint:
 
-- API Web Service: root `backend`, build `npm ci && npm run build`, start
+- API Web Service: root `backend`, build
+  `npm ci --include=dev && npm run build`, start
   `npm start`, health check `/health`, compute plan `Free`.
 - Dashboard Static Site: root `dashboard`, build `npm ci && npm run build`,
   publish `dist`, rewrite `/*` to `/index.html`.
