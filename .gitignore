@@ -1,0 +1,33 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+!**/.env.example
+**/local.properties
+*.jks
+*.keystore
+service-account*.json
+**/*firebase-adminsdk*.json
+
+# Node.js
+node_modules/
+**/node_modules/
+backend/dist/
+**/dist/
+coverage/
+*.tsbuildinfo
+
+# Android / Gradle
+.gradle/
+**/.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
