@@ -5,6 +5,15 @@ root `render.yaml` defines both Render Blueprint services, their build/start
 commands, required environment variables, health check, and SPA fallback for
 React Router routes.
 
+## Free plan
+
+Blueprints can create Free services. The API service is explicitly set to
+Render's `free` plan; Render static sites are free to deploy. A Free web
+service spins down after 15 minutes without inbound traffic and can take about
+a minute to wake on the next request. Its background webhook worker also
+cannot run while the service is asleep. This setup is suitable for testing,
+not production payment traffic.
+
 ## Before deploying
 
 1. Connect the repository containing the root `render.yaml` to a Git provider
@@ -81,7 +90,7 @@ secrets, or webhook secrets to `VITE_*` variables.
 If creating services manually instead of using the Blueprint:
 
 - API Web Service: root `backend`, build `npm ci && npm run build`, start
-  `npm start`, health check `/health`.
+  `npm start`, health check `/health`, compute plan `Free`.
 - Dashboard Static Site: root `dashboard`, build `npm ci && npm run build`,
   publish `dist`, rewrite `/*` to `/index.html`.
 - Add the backend and dashboard environment variables listed above.
