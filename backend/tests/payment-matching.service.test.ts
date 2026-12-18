@@ -12,8 +12,9 @@ import {
 } from "../src/services/payment-matching.types.js";
 
 const candidate: SmsCandidate = {
+  eventId: "00000000-0000-4000-8000-000000000001",
   provider: "BKASH",
-  eventType: "SEND_MONEY",
+  eventType: "MONEY_RECEIVED",
   senderId: "TEST_ONLY_APPROVED_SENDER",
   amountPoisha: 150_000,
   currency: "BDT",
@@ -39,7 +40,7 @@ describe("Firestore transaction key", () => {
 });
 
 describe("PaymentMatchingService", () => {
-  it("accepts an approved Send Money candidate as SMS_MATCHED", async () => {
+  it("records an approved Money Received candidate for matching", async () => {
     const harness = createHarness();
 
     const result = await harness.service.recordCandidate(candidate, {
@@ -47,11 +48,11 @@ describe("PaymentMatchingService", () => {
       merchantId: "merchant-test",
     });
 
-    expect(result.status).toBe("SMS_MATCHED");
+    expect(result.status).toBe("RECORDED");
     expect(harness.repository.records).toHaveLength(1);
     expect(harness.repository.records[0]).toMatchObject({
       provider: "BKASH",
-      eventType: "SEND_MONEY",
+      eventType: "MONEY_RECEIVED",
       amountPoisha: 150_000,
       trxId: "TESTTRX001",
       receiverAccount: "TEST_RECEIVER",
@@ -62,7 +63,7 @@ describe("PaymentMatchingService", () => {
   it("rejects malformed, non-Send-Money, or unrecognized candidates", async () => {
     const harness = createHarness();
     const invalidCandidates: unknown[] = [
-      { ...candidate, eventType: "MONEY_RECEIVED" },
+      { ...candidate, eventType: "SEND_MONEY" },
       { ...candidate, eventType: "OTP" },
       { ...candidate, amountPoisha: 0 },
       { ...candidate, amountPoisha: 1500.5 },
@@ -102,7 +103,7 @@ describe("PaymentMatchingService", () => {
       { deviceId: "test-device", merchantId: "merchant-test" },
     );
 
-    expect(result.status).toBe("SMS_MATCHED");
+    expect(result.status).toBe("RECORDED");
     expect(harness.repository.records[0]?.receiverAccount).toBe(
       "TEST_RECEIVER",
     );
@@ -133,6 +134,20 @@ describe("PaymentMatchingService", () => {
     expect(harness.repository.records).toHaveLength(0);
   });
 
+  it("rejects a revoked device before storing a candidate", async () => {
+    const harness = createHarness();
+    harness.repository.deviceActive = false;
+
+    const result = await harness.service.recordCandidate(candidate, {
+      deviceId: "test-device",
+      merchantId: "merchant-test",
+    });
+
+    expect(result.status).toBe("REJECTED");
+    expect(result.reason).toBe("device_not_authorized");
+    expect(harness.repository.records).toHaveLength(0);
+  });
+
   it("deduplicates provider plus normalized TRX ID", async () => {
     const harness = createHarness();
 
@@ -145,7 +160,7 @@ describe("PaymentMatchingService", () => {
       { deviceId: "test-device", merchantId: "merchant-test" },
     );
 
-    expect(first.status).toBe("SMS_MATCHED");
+    expect(first.status).toBe("RECORDED");
     expect(duplicate.status).toBe("DUPLICATE");
     expect(harness.repository.records).toHaveLength(1);
   });
@@ -169,6 +184,46 @@ describe("PaymentMatchingService", () => {
     );
 
     expect(matched.status).toBe("SMS_MATCHED");
+  });
+
+  it("auto-matches an exact pending checkout submission when the SMS arrives", async () => {
+    const harness = createHarness();
+    harness.repository.addSubmittedPayment("payment-submitted", {
+      provider: candidate.provider,
+      trxId: candidate.trxId,
+      amountPoisha: candidate.amountPoisha,
+      receiverAccount: "TEST_RECEIVER",
+    });
+
+    const result = await harness.service.recordCandidate(candidate, {
+      deviceId: "test-device",
+      merchantId: "merchant-test",
+    });
+
+    expect(result).toMatchObject({
+      status: "SMS_MATCHED",
+      paymentId: "payment-submitted",
+    });
+  });
+
+  it("keeps an event available when multiple submitted payments match", async () => {
+    const harness = createHarness();
+    const submittedPayment = {
+      provider: candidate.provider,
+      trxId: candidate.trxId,
+      amountPoisha: candidate.amountPoisha,
+      receiverAccount: "TEST_RECEIVER",
+    };
+    harness.repository.addSubmittedPayment("payment-one", submittedPayment);
+    harness.repository.addSubmittedPayment("payment-two", submittedPayment);
+
+    const result = await harness.service.recordCandidate(candidate, {
+      deviceId: "test-device",
+      merchantId: "merchant-test",
+    });
+
+    expect(result.status).toBe("RECORDED");
+    expect(result.paymentId).toBeUndefined();
   });
 
   it("puts amount and receiver mismatches into PENDING_REVIEW", async () => {
@@ -259,7 +314,7 @@ describe("PaymentMatchingService", () => {
       merchantId: "merchant-test",
     });
 
-    expect(retry.status).toBe("SMS_MATCHED");
+    expect(retry.status).toBe("RECORDED");
     expect(harness.repository.records).toHaveLength(1);
   });
 });
@@ -294,6 +349,15 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
   readonly records: ResolvedSmsCandidate[] = [];
   readonly candidatesByKey = new Map<string, ResolvedSmsCandidate>();
   readonly assignedOrders = new Map<string, string>();
+  readonly submittedPayments = new Map<
+    string,
+    {
+      provider: PaymentProvider;
+      trxId: string;
+      amountPoisha: number;
+      receiverAccount: string;
+    }
+  >();
   readonly orders = new Map<
     string,
     {
@@ -304,14 +368,21 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
     }
   >();
   failNextWrite = false;
+  deviceActive = true;
 
   async recordSmsCandidate(
     smsCandidate: ResolvedSmsCandidate,
     device: { readonly deviceId: string; readonly merchantId: string },
   ): Promise<
-    | { readonly kind: "created"; readonly transactionId: string }
-    | { readonly kind: "duplicate" }
+    | {
+        readonly kind: "created";
+        readonly transactionId: string;
+        readonly paymentId?: string;
+      }
+    | { readonly kind: "duplicate"; readonly transactionId?: string }
+    | { readonly kind: "unauthorized" }
   > {
+    if (!this.deviceActive) return { kind: "unauthorized" };
     if (this.failNextWrite) {
       this.failNextWrite = false;
       throw new Error("simulated persistence failure");
@@ -324,7 +395,21 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
 
     this.records.push(smsCandidate);
     this.candidatesByKey.set(key, smsCandidate);
-    return { kind: "created", transactionId: `test-${this.records.length}` };
+    const matchingPayments = [...this.submittedPayments.entries()].filter(
+      ([, payment]) =>
+        payment.provider === smsCandidate.provider &&
+        normalizeTrxId(payment.trxId) === normalizeTrxId(smsCandidate.trxId) &&
+        payment.amountPoisha === smsCandidate.amountPoisha &&
+        payment.receiverAccount === smsCandidate.receiverAccount,
+    );
+    const paymentId =
+      matchingPayments.length === 1 ? matchingPayments[0]?.[0] : undefined;
+    if (paymentId) this.assignedOrders.set(key, paymentId);
+    return {
+      kind: "created",
+      transactionId: `test-${this.records.length}`,
+      ...(paymentId === undefined ? {} : { paymentId }),
+    };
   }
 
   async matchOrder(
@@ -376,5 +461,17 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
     },
   ): void {
     this.orders.set(orderId, order);
+  }
+
+  addSubmittedPayment(
+    paymentId: string,
+    payment: {
+      provider: PaymentProvider;
+      trxId: string;
+      amountPoisha: number;
+      receiverAccount: string;
+    },
+  ): void {
+    this.submittedPayments.set(paymentId, payment);
   }
 }

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0.0",
+  "providers": [
+    {
+      "provider": "BKASH",
+      "approvedSenderIds": [],
+      "templates": [],
+      "active": false
+    },
+    {
+      "provider": "NAGAD",
+      "approvedSenderIds": [],
+      "templates": [],
+      "active": false
+    }
+  ],
+  "rules": {
+    "acceptedEvent": "MONEY_RECEIVED",
+    "unlistedSender": "reject",
+    "unknownTemplate": "reject",
+    "rawSmsUpload": false,
+    "providerApiVerification": false
+  }
+}

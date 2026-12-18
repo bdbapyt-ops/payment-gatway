@@ -195,7 +195,7 @@ export default function Checkout() {
                   <div><dt>Payment ID</dt><dd>{displayValue(payment.paymentId ?? paymentId)}</dd></div>
                 </dl>
                 <p className="muted">
-                  Matched to an authorized device&apos;s Send Money SMS candidate; this is not provider-side verification.
+                  Matched to an authorized device&apos;s incoming Money Received SMS candidate; this is not provider-side verification.
                 </p>
                 {successUrl ? (
                   <button className="button primary full" onClick={() => window.location.assign(successUrl)}>

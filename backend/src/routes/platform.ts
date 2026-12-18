@@ -26,6 +26,7 @@ import {
 import { PaymentMatchingService } from "../services/payment-matching.service.js";
 import {
   type ApprovedSmsTemplateRegistry,
+  normalizeTrxId,
   type ReceiverAccountRegistry,
   SmsCandidateSchema,
 } from "../services/payment-matching.types.js";
@@ -1016,6 +1017,27 @@ export function createPlatformRouter(
           .status(400)
           .json({ error: "payment_method_not_available" });
       }
+      const submitted = await firestore.runTransaction(async (transaction) => {
+        const current = await transaction.get(payment.ref);
+        if (
+          !current.exists ||
+          current.get("status") !== "PENDING" ||
+          current.get("merchantId") !== paymentData.merchantId
+        ) {
+          return false;
+        }
+        transaction.update(payment.ref, {
+          submittedProvider: input.data.provider,
+          submittedTrxId: input.data.trxId,
+          normalizedSubmittedTrxId: normalizeTrxId(input.data.trxId),
+          submittedAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return true;
+      });
+      if (!submitted) {
+        return response.status(409).json({ error: "payment_not_pending" });
+      }
       const matcher = new PaymentMatchingService(
         {
           isApprovedCandidate: async () => false,
@@ -1131,6 +1153,7 @@ export function createPlatformRouter(
       const deviceId = String(response.locals.deviceId);
       await firestore.collection(DEVICES).doc(deviceId).update({
         lastSeenAt: FieldValue.serverTimestamp(),
+        lastHeartbeatAt: FieldValue.serverTimestamp(),
       });
       return response.status(200).json({ status: "connected" });
     },
@@ -1207,8 +1230,43 @@ export function createPlatformRouter(
         new FirestorePaymentRepository(firestore),
       );
       const result = await matcher.recordCandidate(input.data, device);
+      if (
+        result.status === "RECORDED" ||
+        result.status === "SMS_MATCHED" ||
+        result.status === "DUPLICATE"
+      ) {
+        await firestore.collection(DEVICES).doc(device.deviceId).update({
+          lastSeenAt: FieldValue.serverTimestamp(),
+          lastSmsEventReceivedAt: FieldValue.serverTimestamp(),
+          lastSuccessfulApiSyncAt: FieldValue.serverTimestamp(),
+        });
+      }
+      if (
+        (result.status === "SMS_MATCHED" || result.status === "DUPLICATE") &&
+        result.paymentId
+      ) {
+        const payment = await firestore
+          .collection(PAYMENTS)
+          .doc(result.paymentId)
+          .get();
+        if (payment.exists) {
+          await enqueueWebhook(
+            firestore,
+            device.merchantId,
+            payment.id,
+            "payment.sms_matched",
+            payment.data() ?? {},
+          );
+        }
+      }
       return response
-        .status(result.status === "REJECTED" ? 400 : 200)
+        .status(
+          result.status === "REJECTED"
+            ? 400
+            : result.status === "PENDING_REVIEW"
+              ? 422
+              : 200,
+        )
         .json(result);
     },
   );

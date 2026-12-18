@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  Timestamp,
+  type Firestore,
+} from "firebase-admin/firestore";
 import {
   normalizeTrxId,
   type PaymentMatchingRepository,
@@ -9,6 +13,7 @@ import {
 
 const TRANSACTIONS = "sms_transactions";
 const PAYMENTS = "payment_requests";
+const SMS_EVENT_IDS = "sms_event_ids";
 const AUDIT_LOGS = "audit_logs";
 
 export class FirestorePaymentRepository implements PaymentMatchingRepository {
@@ -18,8 +23,16 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
     candidate: ResolvedSmsCandidate,
     device: { readonly deviceId: string; readonly merchantId: string },
   ): Promise<
-    | { readonly kind: "created"; readonly transactionId: string }
-    | { readonly kind: "duplicate" }
+    | {
+        readonly kind: "created";
+        readonly transactionId: string;
+        readonly paymentId?: string;
+      }
+    | {
+        readonly kind: "duplicate";
+        readonly transactionId?: string;
+        readonly paymentId?: string;
+      }
     | { readonly kind: "unauthorized" }
   > {
     const transactionId = getTransactionDocumentId(
@@ -30,16 +43,38 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
     const transactionRef = this.firestore
       .collection(TRANSACTIONS)
       .doc(transactionId);
+    const eventRef = this.firestore
+      .collection(SMS_EVENT_IDS)
+      .doc(
+        createHash("sha256")
+          .update(`${device.merchantId}:${candidate.eventId}`)
+          .digest("hex"),
+      );
     const deviceRef = this.firestore
       .collection("merchant_devices")
       .doc(device.deviceId);
     const auditRef = this.firestore.collection(AUDIT_LOGS).doc();
+    const pendingPaymentsQuery = this.firestore
+      .collection(PAYMENTS)
+      .where("merchantId", "==", device.merchantId)
+      .where("status", "==", "PENDING")
+      .where("submittedProvider", "==", candidate.provider)
+      .where("normalizedSubmittedTrxId", "==", normalizeTrxId(candidate.trxId))
+      .where("allowedProviders", "array-contains", candidate.provider);
+    const receiverField = `receiverAccounts.${candidate.provider}`;
+    const exactPaymentQuery = pendingPaymentsQuery
+      .where("amountPoisha", "==", candidate.amountPoisha)
+      .where(receiverField, "==", candidate.receiverAccount)
+      .limit(2);
 
     return this.firestore.runTransaction(async (transaction) => {
-      const [existing, registeredDevice] = await Promise.all([
-        transaction.get(transactionRef),
-        transaction.get(deviceRef),
-      ]);
+      const [existing, existingEvent, registeredDevice, pendingPayments] =
+        await Promise.all([
+          transaction.get(transactionRef),
+          transaction.get(eventRef),
+          transaction.get(deviceRef),
+          transaction.get(exactPaymentQuery),
+        ]);
       if (
         !registeredDevice.exists ||
         registeredDevice.get("merchantId") !== device.merchantId ||
@@ -59,11 +94,39 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
             "DUPLICATE",
           ),
         );
+        return {
+          kind: "duplicate",
+          transactionId,
+          ...(typeof existing.get("paymentId") === "string" &&
+          existing.get("paymentId") !== ""
+            ? { paymentId: existing.get("paymentId") as string }
+            : {}),
+        };
+      }
+      if (existingEvent.exists) {
         return { kind: "duplicate" };
       }
 
+      const [possiblePayment] = pendingPayments.docs;
+      const paymentData = possiblePayment?.data();
+      const allowedProviders: unknown = paymentData?.allowedProviders;
+      const expiresAt = paymentData?.expiresAt;
+      const paymentExpired =
+        expiresAt instanceof Timestamp && expiresAt.toMillis() <= Date.now();
+      const matchingPayment =
+        pendingPayments.docs.length === 1 &&
+        possiblePayment &&
+        paymentData?.merchantId === device.merchantId &&
+        Array.isArray(allowedProviders) &&
+        allowedProviders.includes(candidate.provider) &&
+        typeof paymentData.orderId === "string" &&
+        paymentData.orderId.length > 0 &&
+        !paymentExpired
+          ? possiblePayment
+          : undefined;
       transaction.create(transactionRef, {
         merchantId: device.merchantId,
+        eventId: candidate.eventId,
         provider: candidate.provider,
         eventType: candidate.eventType,
         trxId: candidate.trxId,
@@ -78,24 +141,56 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         smsReceivedAt: candidate.smsReceivedAt,
         deviceId: device.deviceId,
         parserVersion: candidate.parserVersion,
-        status: "SMS_MATCHED",
+        status: matchingPayment ? "SMS_MATCHED" : "AVAILABLE",
         verificationMethod: "SMS_TEMPLATE_VALIDATION",
-        paymentId: null,
+        paymentId: matchingPayment?.id ?? null,
+        consumed: matchingPayment !== undefined,
+        ...(matchingPayment === undefined
+          ? {}
+          : { consumedAt: FieldValue.serverTimestamp() }),
+        ...(matchingPayment === undefined
+          ? {}
+          : { orderId: matchingPayment.get("orderId") }),
         receivedAt: FieldValue.serverTimestamp(),
         createdAt: FieldValue.serverTimestamp(),
       });
+      transaction.create(eventRef, {
+        merchantId: device.merchantId,
+        transactionId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      if (matchingPayment) {
+        transaction.update(matchingPayment.ref, {
+          status: "SMS_MATCHED",
+          paymentTransactionId: transactionId,
+          matchedTrxId: candidate.trxId,
+          matchedProvider: candidate.provider,
+          matchedAmountPoisha: candidate.amountPoisha,
+          matchedAt: FieldValue.serverTimestamp(),
+          paidAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
       transaction.create(
         auditRef,
         createAuditRecord(
           device.merchantId,
           "device",
           device.deviceId,
-          "SMS_CANDIDATE_ACCEPTED",
+          matchingPayment
+            ? "SMS_CANDIDATE_AUTO_MATCHED"
+            : "SMS_CANDIDATE_ACCEPTED",
           transactionId,
-          "SMS_MATCHED",
+          matchingPayment ? "SMS_MATCHED" : "RECORDED",
         ),
       );
-      return { kind: "created", transactionId };
+      return {
+        kind: "created",
+        transactionId,
+        ...(matchingPayment === undefined
+          ? {}
+          : { paymentId: matchingPayment.id }),
+      };
     });
   }
 
@@ -176,10 +271,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
           reason: "transaction_already_assigned",
         };
       }
-      if (
-        smsData.status !== "SMS_MATCHED" ||
-        paymentData.status !== "PENDING"
-      ) {
+      if (smsData.status !== "AVAILABLE" || paymentData.status !== "PENDING") {
         return { status: "REJECTED", reason: "record_not_matchable" };
       }
 
@@ -251,6 +343,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
       }
 
       transaction.update(transactionRef, {
+        status: "SMS_MATCHED",
         paymentId,
         orderId: paymentData.orderId,
         consumed: true,
@@ -261,7 +354,10 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         paymentTransactionId: transactionId,
         matchedTrxId: smsData.trxId,
         matchedProvider: provider,
+        matchedAmountPoisha: smsData.amountPoisha,
+        matchedAt: FieldValue.serverTimestamp(),
         paidAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
       });
       transaction.create(
         auditRef,

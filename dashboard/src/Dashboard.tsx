@@ -275,6 +275,13 @@ function MobileDevicesPage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Could not revoke device."); }
   }
 
+  function connectionStatus(value: unknown): string {
+    if (typeof value !== "string") return "Unknown";
+    const heartbeat = Date.parse(value);
+    if (!Number.isFinite(heartbeat)) return "Unknown";
+    return Date.now() - heartbeat <= 30 * 60 * 1000 ? "Connected" : "Disconnected";
+  }
+
   return (
     <>
       <PageTitle title="Mobile Devices" description="Pair and manage devices registered to this merchant." actions={<button className="button primary" disabled={busy} onClick={() => void createCode()}>{busy ? "Generating…" : "Generate pairing code"}</button>} />
@@ -289,8 +296,18 @@ function MobileDevicesPage() {
         {!devices.loading && !devices.error && !deviceRows.length && <EmptyState>No registered devices were returned.</EmptyState>}
         {!devices.loading && !devices.error && deviceRows.map((row, index) => (
           <div className="record-row" key={String(row.id ?? row.deviceId ?? index)}>
-            <div className="record-content"><strong>{displayValue(row.name ?? row.deviceName ?? row.id ?? "Device")}</strong><span>{displayValue(row.status ?? row.lastSeenAt)}</span></div>
-            <button className="button danger" onClick={() => void revoke(row)}>Revoke</button>
+            <div className="record-content">
+              <strong>{displayValue(row.deviceName ?? row.name ?? "Device")}</strong>
+              <span>Device ID: {displayValue(row.id ?? row.deviceId)}</span>
+              <span>Connection: {connectionStatus(row.lastHeartbeatAt)}</span>
+              <span>Last heartbeat: {displayValue(row.lastHeartbeatAt ?? row.lastSeenAt)}</span>
+              <span>Last SMS event received: {displayValue(row.lastSmsEventReceivedAt)}</span>
+              <span>Last successful API sync: {displayValue(row.lastSuccessfulApiSyncAt)}</span>
+              <span>Registration status: {displayValue(row.status)}</span>
+            </div>
+            {row.status === "ACTIVE" && (
+              <button className="button danger" onClick={() => void revoke(row)}>Revoke</button>
+            )}
           </div>
         ))}
       </section>

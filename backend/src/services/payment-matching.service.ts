@@ -56,12 +56,23 @@ export class PaymentMatchingService {
       return { status: "REJECTED", reason: "device_not_authorized" };
     }
     if (result.kind === "duplicate") {
-      return { status: "DUPLICATE" };
+      return {
+        status: "DUPLICATE",
+        ...(result.transactionId === undefined
+          ? {}
+          : { transactionId: result.transactionId }),
+        ...(result.paymentId === undefined
+          ? {}
+          : { paymentId: result.paymentId }),
+      };
     }
 
     return {
-      status: "SMS_MATCHED",
+      status: result.paymentId ? "SMS_MATCHED" : "RECORDED",
       transactionId: result.transactionId,
+      ...(result.paymentId === undefined
+        ? {}
+        : { paymentId: result.paymentId }),
     };
   }
 

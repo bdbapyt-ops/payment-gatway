@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const PAYMENT_STATUSES = [
+  "RECORDED",
   "SMS_MATCHED",
   "PENDING_REVIEW",
   "REJECTED",
@@ -12,8 +13,9 @@ export type PaymentProvider = "BKASH" | "NAGAD";
 
 export const SmsCandidateSchema = z
   .object({
+    eventId: z.string().uuid(),
     provider: z.enum(["BKASH", "NAGAD"]),
-    eventType: z.literal("SEND_MONEY"),
+    eventType: z.literal("MONEY_RECEIVED"),
     senderId: z.string().trim().min(1).max(64),
     amountPoisha: z.number().int().positive().safe(),
     currency: z.literal("BDT"),
@@ -68,8 +70,16 @@ export interface PaymentMatchingRepository {
     candidate: ResolvedSmsCandidate,
     device: AuthenticatedDeviceContext,
   ): Promise<
-    | { readonly kind: "created"; readonly transactionId: string }
-    | { readonly kind: "duplicate" }
+    | {
+        readonly kind: "created";
+        readonly transactionId: string;
+        readonly paymentId?: string;
+      }
+    | {
+        readonly kind: "duplicate";
+        readonly transactionId?: string;
+        readonly paymentId?: string;
+      }
     | { readonly kind: "unauthorized" }
   >;
   matchOrder(
@@ -87,6 +97,7 @@ export interface PaymentMatchingRepository {
 export interface PaymentMatchingResult {
   readonly status: PaymentStatus;
   readonly transactionId?: string;
+  readonly paymentId?: string;
   readonly reason?: string;
 }
 

@@ -8,6 +8,7 @@
 *.keystore
 service-account*.json
 **/*firebase-adminsdk*.json
+android-app/app/google-services.json
 
 # Node.js
 node_modules/
@@ -20,6 +21,7 @@ coverage/
 # Android / Gradle
 .gradle/
 **/.gradle/
+android-app/.kotlin/
 build/
 **/build/
 captures/

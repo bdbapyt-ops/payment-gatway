@@ -9,6 +9,32 @@
       ]
     },
     {
+      "collectionGroup": "payment_requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "merchantId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "submittedProvider", "order": "ASCENDING" },
+        { "fieldPath": "normalizedSubmittedTrxId", "order": "ASCENDING" },
+        { "fieldPath": "allowedProviders", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "amountPoisha", "order": "ASCENDING" },
+        { "fieldPath": "receiverAccounts.BKASH", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "payment_requests",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "merchantId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "submittedProvider", "order": "ASCENDING" },
+        { "fieldPath": "normalizedSubmittedTrxId", "order": "ASCENDING" },
+        { "fieldPath": "allowedProviders", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "amountPoisha", "order": "ASCENDING" },
+        { "fieldPath": "receiverAccounts.NAGAD", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "merchant_receiver_accounts",
       "queryScope": "COLLECTION",
       "fields": [

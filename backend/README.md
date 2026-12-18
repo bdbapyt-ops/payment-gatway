@@ -3,8 +3,8 @@
 Node.js 22.12+ with strict TypeScript, Express, Firebase Admin SDK, and
 Firestore. The backend provides tenant-scoped merchant dashboard APIs, public
 website payment endpoints, hosted-checkout endpoints, mobile device pairing
-and signed candidate intake, atomic payment matching, and signed webhook
-delivery.
+and signed `MONEY_RECEIVED` candidate intake, atomic payment matching, and
+signed webhook delivery.
 
 The backend does not integrate with bKash/Nagad Merchant APIs. SMS candidate
 matching is not provider-side verification. Keep Firebase service-account

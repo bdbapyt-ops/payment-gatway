@@ -3,15 +3,18 @@
 ## What this platform does
 
 The platform detects payment candidates from configured incoming bKash/Nagad
-**Send Money** SMS templates and matches structured candidate data to merchant
+**Money Received** SMS templates and matches structured candidate data to merchant
 payments. It does not integrate with bKash or Nagad merchant APIs and does not
 perform provider-side payment verification. `SMS_MATCHED` is not proof from a
 payment provider.
 
-The Android app currently does not request SMS access or receive messages.
-Production parsing is disabled until each merchant's sender IDs and masked
-real message examples are independently reviewed. Never configure a template
-based on guessed sender IDs or fabricated formats.
+The Android SMS_RECEIVED receiver and local processing pipeline are present.
+Strict parsers for the owner-provided bKash and Nagad formats are configured
+with the exact sender labels `bKash` and `NAGAD`, and are enabled in the app
+after the owner confirmed policy review. Runtime permission still requires
+device pairing and explicit user opt-in. Configure matching merchant-specific
+backend approvals before expecting the server to accept events. Never
+configure a template based on guessed sender IDs or fabricated formats.
 
 ## Backend environment
 
@@ -74,13 +77,22 @@ Email/Password authentication in Firebase Console.
    `VITE_*` variables.
 6. Configure merchant receiver accounts and webhook settings using the
    authenticated dashboard.
-7. Only after a security and policy review, configure approved template
-   records in the backend's `merchant_sms_templates` collection. This
-   collection has no dashboard editing route. These backend records alone do
-   not enable Android detection: the Android production parser registry is
-   also empty. Do not add a production SMS parser or request Android SMS
-   permission until the masked examples, sender IDs, user consent, and
-   applicable Google Play policy requirements have been reviewed.
+7. Only after a security and policy review, enable the reviewed Android parser
+   versions and configure matching approved records in the backend's
+   `merchant_sms_templates` collection. Use each template's exact provider,
+   sender ID, and parser version. This collection has no dashboard editing
+   route. Backend records alone do not enable Android detection. Do not trigger
+   the Android runtime permission request until the applicable Google Play
+   policy requirements and user disclosure have been reviewed and the user
+   explicitly opts in. The receiver uploads only structured
+   `MONEY_RECEIVED` fields; SMS bodies are never stored.
+
+   Android parser identifiers:
+
+   | Provider | Sender ID | Parser version |
+   | --- | --- | --- |
+   | `BKASH` | `bKash` | `bkash-money-received-v1` |
+   | `NAGAD` | `NAGAD` | `nagad-money-received-v1` |
 
 ## Device and webhook security
 
@@ -130,10 +142,10 @@ distributed rate limiter before launch.
 
 - Firebase project, service-account credentials, Auth setup, Firestore indexes,
   and deployment environment must be supplied by the operator.
-- Merchant-specific approved sender IDs and masked real SMS examples are not
-  available in this repository; no production SMS templates are enabled.
-- The Android app has no SMS receiver or SMS permissions. Policy, user-consent,
-  and distribution review are required before adding them.
+- Merchant-specific approved template records must still be configured in
+  Firestore; without active records the backend rejects candidate events.
+- Android runtime permission and explicit user consent are required on each
+  device. Confirm applicable Google Play requirements before distribution.
 - No Firestore Emulator or live Firebase integration test has been run.
 - A distributed rate limiter and deployment-level monitoring/alerting are
   required before scaling beyond one backend process.
