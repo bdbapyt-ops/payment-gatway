@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import express, {
+  type NextFunction,
   type Request,
   type RequestHandler,
   type Response,
@@ -1649,7 +1650,7 @@ function createRateLimiter(): RequestHandler {
   const requests = new Map<string, { count: number; resetAt: number }>();
   const windowMs = 60_000;
   const limit = 120;
-  return (request, response, next) => {
+  return (request, response, next: NextFunction) => {
     const now = Date.now();
     const key = request.ip || "unknown";
     let bucket = requests.get(key);
