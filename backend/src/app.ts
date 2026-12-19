@@ -73,7 +73,6 @@ export function createApp(
     response,
     next,
   ) => {
-    void request;
     void next;
     const bodyError = getBodyParserError(error);
     if (bodyError) {
@@ -83,10 +82,18 @@ export function createApp(
       typeof error === "object" && error !== null && "code" in error
         ? String(error.code)
         : "unknown";
+    const readableErrorCode =
+      errorCode === "9" ? "FAILED_PRECONDITION(9)" : errorCode;
+    const route =
+      typeof request.route?.path === "string"
+        ? request.route.path
+        : "[unmatched route]";
+    const errorMessage = safeErrorMessage(error);
     console.error(
       "Unhandled backend request error",
-      error instanceof Error ? error.name : "UnknownError",
-      errorCode,
+      `${request.method} ${route}`,
+      `${error instanceof Error ? error.name : "UnknownError"} code=${readableErrorCode}`,
+      errorMessage,
     );
     return response.status(500).json({ error: "internal_server_error" });
   };
@@ -113,6 +120,21 @@ function getBodyParserError(
     default:
       return undefined;
   }
+}
+
+function safeErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return "Unknown error";
+  return error.message
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [REDACTED]")
+    .replace(
+      /\b(token|secret|password|authorization)\s*([=:])\s*[^\s,;]+/gi,
+      "$1$2[REDACTED]",
+    )
+    .replace(
+      /([?&](?:key|token|secret|password|authorization)=)[^&\s]+/gi,
+      "$1[REDACTED]",
+    )
+    .slice(0, 500);
 }
 
 export const firebaseServices = createFirebaseServices(process.env);

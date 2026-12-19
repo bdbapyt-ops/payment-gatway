@@ -93,9 +93,13 @@ Raw SMS bodies and unrelated messages are not accepted or stored.
 `SMS_MATCHED` does not mean provider-verified.
 
 The merchant dashboard reports SMS transaction counts and amounts, and lists
-SMS transactions received within the previous rolling 72 hours. This is a
-dashboard view only: older Firestore transaction records are retained and are
-not deleted by the reporting query.
+only that merchant's SMS transactions received within the previous rolling
+72 hours. Each document is scoped by `merchantId` in the shared collection;
+Firestore does not need a separate database per merchant. The dashboard hides
+expired records immediately. A Firestore TTL policy on `receivedAt` with a
+72-hour offset deletes `sms_transactions` documents asynchronously, typically
+within 24 hours after expiry. This does not delete `payment_requests` or the
+minimal `sms_event_ids` idempotency records.
 
 ### `sms_event_ids/{eventKey}`
 

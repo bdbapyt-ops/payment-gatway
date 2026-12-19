@@ -6,13 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createPlatformRouter } from "../src/routes/platform.js";
 
 type TestDocument = { id: string; data: Record<string, unknown> };
-type QueryFilter = { field: string; operator: string; value: unknown };
-
-function timestampMillis(value: unknown): number {
-  if (value instanceof Timestamp) return value.toMillis();
-  if (typeof value === "number") return value;
-  return 0;
-}
+type QueryFilter = { field: string; value: unknown };
 
 function createDashboardSmsTestApp() {
   const now = Date.now();
@@ -94,41 +88,22 @@ function createDashboardSmsTestApp() {
         };
       }
 
-      const makeQuery = (
-        filters: QueryFilter[] = [],
-        sort?: { field: string; direction: string },
-        max?: number,
-      ) => ({
+      const makeQuery = (filters: QueryFilter[] = []) => ({
         where(field: string, operator: string, value: unknown) {
-          return makeQuery([...filters, { field, operator, value }], sort, max);
-        },
-        orderBy(field: string, direction: string) {
-          return makeQuery(filters, { field, direction }, max);
-        },
-        limit(value: number) {
-          return makeQuery(filters, sort, value);
+          if (operator !== "==") {
+            throw new Error(
+              "Dashboard SMS query must not require a composite index",
+            );
+          }
+          return makeQuery([...filters, { field, value }]);
         },
         async get() {
-          let matching = (documentsByCollection[name] ?? []).filter(
+          const matching = (documentsByCollection[name] ?? []).filter(
             (document) =>
-              filters.every(({ field, operator, value }) => {
-                const actual = document.data[field];
-                if (operator === "==") return actual === value;
-                if (operator === ">=") {
-                  return timestampMillis(actual) >= timestampMillis(value);
-                }
-                throw new Error(`Unexpected query operator: ${operator}`);
-              }),
+              filters.every(
+                ({ field, value }) => document.data[field] === value,
+              ),
           );
-          if (sort) {
-            matching = matching.sort((left, right) => {
-              const difference =
-                timestampMillis(left.data[sort.field]) -
-                timestampMillis(right.data[sort.field]);
-              return sort.direction === "desc" ? -difference : difference;
-            });
-          }
-          if (max !== undefined) matching = matching.slice(0, max);
           const docs = matching.map((document) => ({
             id: document.id,
             data: () => document.data,

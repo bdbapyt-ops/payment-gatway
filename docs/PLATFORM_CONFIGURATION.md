@@ -67,9 +67,31 @@ Email/Password authentication in Firebase Console.
    values; do not reuse Firebase credentials as application secrets.
 3. Configure `PUBLIC_BASE_URL` and `DASHBOARD_ORIGIN` to the deployed HTTPS
    origins.
-4. Deploy Firestore indexes from `firestore.indexes.json` and rules from
-   `firestore.rules`. Rules intentionally deny all client access; the backend
-   Admin SDK is the only data access path.
+4. Deploy Firestore indexes separately from Render, using the Firebase project
+   that the backend service account targets:
+
+   ```sh
+   firebase deploy --only firestore:indexes --project <firebase-project-id>
+   ```
+
+   The root `firebase.json` maps the index and rules files. Rules intentionally
+   deny all client access; the backend Admin SDK is the only data access path.
+   To automatically delete SMS transaction documents 72 hours after their
+   server `receivedAt` timestamp, enable the Firestore TTL policy in Cloud Shell:
+
+   ```sh
+   gcloud firestore fields ttls update receivedAt \
+     --collection-group=sms_transactions \
+     --enable-ttl \
+     --expiration-offset=72h \
+     --project <firebase-project-id>
+   ```
+
+   TTL applies to SMS transaction documents for all merchants in that collection
+   group; each document carries its own `merchantId`. Dashboard filtering hides
+   records immediately after 72 hours, while Firestore's background deletion is
+   asynchronous and typically completes within a further 24 hours. Payment
+   requests and idempotency records are not covered by this policy.
 5. The local `dashboard/.env.local` uses the supplied Firebase web-app
    configuration and `http://localhost:3000` for the backend. For other
    environments, set `VITE_API_BASE_URL` and the public `VITE_FIREBASE_*`

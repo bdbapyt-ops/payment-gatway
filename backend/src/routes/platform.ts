@@ -1794,14 +1794,23 @@ async function getDefaultReceivers(
   return selected;
 }
 
-function getRecentSmsTransactions(firestore: Firestore, merchantId: string) {
-  const cutoff = Timestamp.fromMillis(Date.now() - DASHBOARD_SMS_WINDOW_MS);
-  return firestore
+async function getRecentSmsTransactions(
+  firestore: Firestore,
+  merchantId: string,
+) {
+  const cutoff = Date.now() - DASHBOARD_SMS_WINDOW_MS;
+  const snapshot = await firestore
     .collection(SMS_TRANSACTIONS)
     .where("merchantId", "==", merchantId)
-    .where("receivedAt", ">=", cutoff)
-    .orderBy("receivedAt", "desc")
     .get();
+  const docs = snapshot.docs
+    .filter((document) => timestampMillis(document.get("receivedAt")) >= cutoff)
+    .sort(
+      (left, right) =>
+        timestampMillis(right.get("receivedAt")) -
+        timestampMillis(left.get("receivedAt")),
+    );
+  return { docs, size: docs.length };
 }
 
 function sumSmsTransactionAmounts(documents: DocumentSnapshot[]): number {
