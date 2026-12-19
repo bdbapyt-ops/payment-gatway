@@ -115,6 +115,17 @@ function DataTable({ rows, emptyMessage }: { rows: JsonObject[]; emptyMessage?: 
   );
 }
 
+function smsDisplayRows(value: unknown): JsonObject[] {
+  return asRows(value).map((row) => {
+    const { amountPoisha, smsReceivedAt, receivedAt, ...fields } = row;
+    return {
+      ...fields,
+      amount: `BDT ${poishaToBdt(amountPoisha)}`,
+      receivedAt: smsReceivedAt ?? receivedAt,
+    };
+  });
+}
+
 function JsonPanel({ data }: { data: unknown }) {
   return <pre className="json-panel">{JSON.stringify(data, null, 2)}</pre>;
 }
@@ -123,12 +134,15 @@ function OverviewPage() {
   const resource = useResource(api.overview);
   const object = asObject(resource.data);
   const rows = asRows(object.recentTransactions ?? object.transactions, "transactions", "items");
+  const smsRows = smsDisplayRows(object.recentSmsTransactions);
   const metrics = [
     { label: "Total transactions", value: formatCount(object.totalTransactions) },
     { label: "Successful payments", value: formatCount(object.successfulPayments) },
     { label: "Pending payments", value: formatCount(object.pendingPayments) },
     { label: "Failed payments", value: formatCount(object.failedPayments) },
     { label: "Total matched amount", value: `BDT ${poishaToBdt(object.totalMatchedAmountPoisha)}` },
+    { label: "SMS transactions (last 3 days)", value: formatCount(object.smsTransactionsLast3DaysCount) },
+    { label: "SMS amount (last 3 days)", value: `BDT ${poishaToBdt(object.smsTransactionsLast3DaysAmountPoisha)}` },
   ];
   return (
     <>
@@ -153,6 +167,12 @@ function OverviewPage() {
         <section className="panel">
           <h2>Recent transactions</h2>
           <DataTable rows={rows} emptyMessage="No recent transactions were returned." />
+        </section>
+      )}
+      {!resource.loading && !resource.error && (
+        <section className="panel">
+          <h2>Recent SMS transactions · last 3 days</h2>
+          <DataTable rows={smsRows} emptyMessage="No eligible SMS transactions were received in the last 3 days." />
         </section>
       )}
     </>
@@ -541,11 +561,35 @@ function ReceiverAccountsPage() {
 
 function TransactionsPage() {
   const resource = useResource(api.transactions);
-  const rows = asRows(resource.data, "transactions", "items");
+  const object = asObject(resource.data);
+  const smsRows = smsDisplayRows(object.smsTransactionsLast3Days);
+  const rows = asRows(object.transactions, "items").filter((row) => row.kind !== "SMS_CANDIDATE");
   return (
     <>
-      <PageTitle title="Transactions" description="Transaction records returned by the backend." actions={<button className="button secondary" onClick={resource.reload}>Refresh</button>} />
-      <section className="panel"><ResourceState resource={resource} />{!resource.loading && !resource.error && <DataTable rows={rows} emptyMessage="No transactions were returned." />}</section>
+      <PageTitle title="Transactions" description="Payment requests and eligible SMS transactions received in the last 3 days." actions={<button className="button secondary" onClick={resource.reload}>Refresh</button>} />
+      <section className="panel">
+        <ResourceState resource={resource} />
+        {!resource.loading && !resource.error && (
+          <>
+            <h2>SMS transactions · last 3 days</h2>
+            <div className="overview-metrics">
+              <article className="metric-card">
+                <span>SMS transactions</span>
+                <strong>{formatCount(object.smsTransactionsLast3DaysCount)}</strong>
+              </article>
+              <article className="metric-card">
+                <span>SMS amount</span>
+                <strong>BDT {poishaToBdt(object.smsTransactionsLast3DaysAmountPoisha)}</strong>
+              </article>
+            </div>
+            <DataTable rows={smsRows} emptyMessage="No eligible SMS transactions were received in the last 3 days." />
+          </>
+        )}
+      </section>
+      <section className="panel">
+        <h2>Payment requests</h2>
+        {!resource.loading && !resource.error && <DataTable rows={rows} emptyMessage="No payment requests were returned." />}
+      </section>
     </>
   );
 }

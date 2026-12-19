@@ -68,6 +68,7 @@ const SMS_TRANSACTIONS = "sms_transactions";
 const WEBHOOK_DELIVERIES = "webhook_deliveries";
 const API_REQUEST_LOGS = "api_request_logs";
 const AUDIT_LOGS = "audit_logs";
+const DASHBOARD_SMS_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 const BootstrapSchema = z
   .object({ businessName: z.string().trim().min(1).max(120).optional() })
@@ -171,6 +172,7 @@ export function createPlatformRouter(
       .collection(PAYMENTS)
       .where("merchantId", "==", merchantId)
       .get();
+    const smsSnapshot = await getRecentSmsTransactions(firestore, merchantId);
     const payments = snapshot.docs.map((document) => document.data());
     const matched = payments.filter(
       (payment) => payment.status === "SMS_MATCHED",
@@ -196,6 +198,13 @@ export function createPlatformRouter(
           (typeof payment.amountPoisha === "number" ? payment.amountPoisha : 0),
         0,
       ),
+      smsTransactionsLast3DaysCount: smsSnapshot.size,
+      smsTransactionsLast3DaysAmountPoisha: sumSmsTransactionAmounts(
+        smsSnapshot.docs,
+      ),
+      recentSmsTransactions: smsSnapshot.docs
+        .slice(0, 10)
+        .map(publicSmsTransaction),
       activePaymentMethods: Object.entries(activeReceivers).map(
         ([provider, number]) => ({ provider, number }),
       ),
@@ -224,10 +233,7 @@ export function createPlatformRouter(
       .collection(PAYMENTS)
       .where("merchantId", "==", merchantId)
       .get();
-    const smsSnapshot = await firestore
-      .collection(SMS_TRANSACTIONS)
-      .where("merchantId", "==", merchantId)
-      .get();
+    const smsSnapshot = await getRecentSmsTransactions(firestore, merchantId);
     const records: Record<string, unknown>[] = snapshot.docs
       .sort(
         (left, right) =>
@@ -236,17 +242,7 @@ export function createPlatformRouter(
       )
       .slice(0, 100)
       .map((document) => ({ kind: "PAYMENT", ...publicSnapshot(document) }));
-    const smsRecords: Record<string, unknown>[] = smsSnapshot.docs
-      .sort(
-        (left, right) =>
-          timestampMillis(right.get("receivedAt")) -
-          timestampMillis(left.get("receivedAt")),
-      )
-      .slice(0, 100)
-      .map((document) => ({
-        kind: "SMS_CANDIDATE",
-        ...publicSnapshot(document),
-      }));
+    const smsRecords = smsSnapshot.docs.slice(0, 100).map(publicSmsTransaction);
     return response.status(200).json({
       transactions: [...records, ...smsRecords]
         .sort(
@@ -255,6 +251,13 @@ export function createPlatformRouter(
             timestampMillis(left["createdAt"] ?? left["receivedAt"]),
         )
         .slice(0, 100),
+      smsTransactionsLast3Days: smsSnapshot.docs
+        .slice(0, 100)
+        .map(publicSmsTransaction),
+      smsTransactionsLast3DaysCount: smsSnapshot.size,
+      smsTransactionsLast3DaysAmountPoisha: sumSmsTransactionAmounts(
+        smsSnapshot.docs,
+      ),
     });
   });
 
@@ -1791,6 +1794,27 @@ async function getDefaultReceivers(
   return selected;
 }
 
+function getRecentSmsTransactions(firestore: Firestore, merchantId: string) {
+  const cutoff = Timestamp.fromMillis(Date.now() - DASHBOARD_SMS_WINDOW_MS);
+  return firestore
+    .collection(SMS_TRANSACTIONS)
+    .where("merchantId", "==", merchantId)
+    .where("receivedAt", ">=", cutoff)
+    .orderBy("receivedAt", "desc")
+    .get();
+}
+
+function sumSmsTransactionAmounts(documents: DocumentSnapshot[]): number {
+  return documents.reduce((total, document) => {
+    const amount = document.get("amountPoisha");
+    return typeof amount === "number" &&
+      Number.isSafeInteger(amount) &&
+      amount >= 0
+      ? total + amount
+      : total;
+  }, 0);
+}
+
 async function enqueueWebhook(
   firestore: Firestore,
   merchantId: string,
@@ -1908,6 +1932,28 @@ function publicSnapshot(
   return { id: document.id, ...serializeData(document.data() ?? {}) };
 }
 
+function publicSmsTransaction(
+  document: DocumentSnapshot,
+): Record<string, unknown> & { readonly id: string } {
+  const timestamps = serializeData({
+    receivedAt: document.get("receivedAt"),
+    smsReceivedAt: document.get("smsReceivedAt"),
+  });
+  return {
+    id: document.id,
+    kind: "SMS_CANDIDATE",
+    provider: document.get("provider"),
+    amountPoisha: document.get("amountPoisha"),
+    currency: document.get("currency"),
+    trxId: document.get("trxId"),
+    senderAccount: document.get("senderAccount") ?? null,
+    receiverAccount: document.get("receiverAccount") ?? null,
+    status: document.get("status"),
+    receivedAt: timestamps.receivedAt,
+    smsReceivedAt: timestamps.smsReceivedAt,
+  };
+}
+
 function serializeData(data: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(data).map(([key, value]) => [
@@ -1918,7 +1964,10 @@ function serializeData(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 function timestampMillis(value: unknown): number {
-  return value instanceof Timestamp ? value.toMillis() : 0;
+  if (value instanceof Timestamp) return value.toMillis();
+  if (typeof value !== "string") return 0;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function hashWithSecret(value: string, secret: string): string {

@@ -92,6 +92,11 @@ is immutable from the customer checkout.
 Raw SMS bodies and unrelated messages are not accepted or stored.
 `SMS_MATCHED` does not mean provider-verified.
 
+The merchant dashboard reports SMS transaction counts and amounts, and lists
+SMS transactions received within the previous rolling 72 hours. This is a
+dashboard view only: older Firestore transaction records are retained and are
+not deleted by the reporting query.
+
 ### `sms_event_ids/{eventKey}`
 
 `eventKey` is SHA-256 of `{merchantId}:{eventId}` and makes retries using the
