@@ -16,6 +16,7 @@ The dashboard uses:
 
 - `POST /api/v1/dashboard/bootstrap`
 - `GET /api/v1/dashboard/overview`, `/transactions`, `/api-keys`, `/devices`, `/devices/pairing-codes`, `/receiver-accounts`, `/webhook`, and `/account`
+- `GET /api/v1/dashboard/sms-templates`; `PUT /api/v1/dashboard/sms-templates/:templateId`
 - `POST /api/v1/dashboard/api-keys`, `/api-keys/:id/revoke`, `/devices/pairing-codes`, and `/devices/:id/revoke`
 - `DELETE /api/v1/dashboard/devices/:id` for permanently removing a revoked device
 - `GET` and `POST /api/v1/dashboard/receiver-accounts`; `GET`, `PATCH`, and `DELETE /api/v1/dashboard/receiver-accounts/:id`
@@ -26,7 +27,7 @@ The dashboard uses:
 
 Receiver-account forms send `{ provider, number, label, active, isDefault }`, with `provider` set to `BKASH` or `NAGAD`. API-key creation sends `{ name }`; the list includes `label`, `id`, `status`, `createdAt`, and `lastUsedAt`. Create/regenerate responses return the API key and a one-time secret. Pairing-code GET returns `pairingCodes`; POST returns `pairingCode` and `expiresAt`. Payment methods are read from `overview.activePaymentMethods` when provided.
 
-The Mobile Devices page creates a one-time pairing JSON that can be copied into the Android app:
+The Mobile Devices page creates a one-time pairing JSON that can be copied into the Android app. It also lets a merchant enable or disable only the fixed, reviewed Android parser versions for that merchant:
 
 ```json
 {
@@ -37,6 +38,7 @@ The Mobile Devices page creates a one-time pairing JSON that can be copied into 
 ```
 
 The code expires after 10 minutes and can be used once. Keep it private and share it only with the intended device. The dashboard delete action is available only for revoked device records; active devices must be revoked first.
+The backend template controls do not accept arbitrary sender IDs or parser versions. An active receiver account is still required for each provider.
 
 Webhook PUT sends `{ url, enabled }` and includes `rotateSecret: true` only when requested. It never echoes `hasSigningSecret`; a returned `signingSecret` is shown once. Account PATCH sends only `{ businessName, supportEmail? }`, never merchant ID or status.
 

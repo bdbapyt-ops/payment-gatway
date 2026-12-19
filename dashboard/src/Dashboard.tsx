@@ -260,10 +260,13 @@ function ApiManagementPage() {
 function MobileDevicesPage() {
   const devices = useResource(api.devices);
   const codes = useResource(api.pairingCodes);
+  const smsTemplates = useResource(api.smsTemplates);
   const deviceRows = asRows(devices.data, "devices", "items");
   const codeRows = asRows(codes.data, "pairingCodes", "codes", "items");
+  const templateRows = asRows(smsTemplates.data, "templates", "items");
   const [busy, setBusy] = useState(false);
   const [deviceActionId, setDeviceActionId] = useState("");
+  const [templateActionId, setTemplateActionId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [createdConfig, setCreatedConfig] = useState("");
@@ -322,6 +325,20 @@ function MobileDevicesPage() {
     } finally { setDeviceActionId(""); }
   }
 
+  async function setSmsTemplateActive(row: JsonObject) {
+    const id = typeof row.id === "string" ? row.id : "";
+    if (!id || typeof row.active !== "boolean") return;
+    const active = !row.active;
+    setTemplateActionId(id); setError(""); setMessage("");
+    try {
+      await api.updateSmsTemplate(id, active);
+      setMessage(active ? "Backend template validation enabled." : "Backend template validation disabled.");
+      smsTemplates.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update the backend SMS template.");
+    } finally { setTemplateActionId(""); }
+  }
+
   function connectionStatus(value: unknown): string {
     if (typeof value !== "string") return "Unknown";
     const heartbeat = Date.parse(value);
@@ -347,6 +364,35 @@ function MobileDevicesPage() {
           <p className="muted">Share only with the intended device operator. The code can be used once.</p>
         </section>
       )}
+      <section className="panel">
+        <h2>Backend SMS template approvals</h2>
+        <p className="muted">
+          Enable only the reviewed templates you use. The backend also requires an active receiver
+          account for each provider before accepting its SMS events.
+        </p>
+        <ResourceState resource={smsTemplates} />
+        {!smsTemplates.loading && !smsTemplates.error && templateRows.map((row) => {
+          const id = typeof row.id === "string" ? row.id : "";
+          return (
+            <div className="record-row" key={id}>
+              <div className="record-content">
+                <strong>{displayValue(row.provider)} · {displayValue(row.senderId)}</strong>
+                <span>Parser: {displayValue(row.parserVersion)}</span>
+                <span>Backend approval: {row.active === true ? "Enabled" : "Disabled"}</span>
+              </div>
+              <button
+                className={row.active === true ? "button danger" : "button secondary"}
+                disabled={!id || Boolean(templateActionId)}
+                onClick={() => void setSmsTemplateActive(row)}
+              >
+                {templateActionId === id
+                  ? "Saving…"
+                  : row.active === true ? "Disable" : "Enable"}
+              </button>
+            </div>
+          );
+        })}
+      </section>
       <section className="panel">
         <h2>Pairing codes</h2><ResourceState resource={codes} />
         {!codes.loading && !codes.error && <DataTable rows={codeRows} emptyMessage="No pairing codes were returned." />}
@@ -595,6 +641,7 @@ const docsRoutes = [
   ["GET, POST", "/api/v1/dashboard/api-keys"],
   ["POST", "/api/v1/dashboard/api-keys/:id/revoke"],
   ["POST", "/api/v1/dashboard/api-keys/:id/regenerate"],
+  ["GET", "PUT /api/v1/dashboard/sms-templates"],
   ["GET, POST", "/api/v1/dashboard/devices/pairing-codes"],
   ["GET", "/api/v1/dashboard/devices"],
   ["POST", "/api/v1/dashboard/devices/:id/revoke"],

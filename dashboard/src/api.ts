@@ -69,6 +69,12 @@ export const api = {
   regenerateKey: (id: string) =>
     apiRequest<unknown>(`${dashboard}/api-keys/${encodeURIComponent(id)}/regenerate`, json("POST", {})),
   apiRequests: () => apiRequest<unknown>(`${dashboard}/api-requests`),
+  smsTemplates: () => apiRequest<unknown>(`${dashboard}/sms-templates`),
+  updateSmsTemplate: (id: string, active: boolean) =>
+    apiRequest<unknown>(
+      `${dashboard}/sms-templates/${encodeURIComponent(id)}`,
+      json("PUT", { active }),
+    ),
   pairingCodes: () => apiRequest<unknown>(`${dashboard}/devices/pairing-codes`),
   createPairingCode: (body: JsonObject = {}) =>
     apiRequest<unknown>(`${dashboard}/devices/pairing-codes`, json("POST", body)),

@@ -54,10 +54,9 @@ Operator-controlled template approvals:
 - Approval/configuration metadata
 
 Android parser versions are defined in the app and enabled after the owner
-confirmed policy review. There is currently no dashboard route to edit this
-collection. Configure reviewed provider, sender ID, and parser-version
-combinations for each merchant; without an active record, the backend rejects
-candidate events.
+confirmed policy review. The dashboard can activate only the fixed reviewed
+provider, sender ID, and parser-version combinations for each merchant.
+Without an active record, the backend rejects candidate events.
 
 ### `payment_requests/{paymentId}`
 

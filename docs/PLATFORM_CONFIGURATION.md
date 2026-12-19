@@ -77,11 +77,12 @@ Email/Password authentication in Firebase Console.
    `VITE_*` variables.
 6. Configure merchant receiver accounts and webhook settings using the
    authenticated dashboard.
-7. Only after a security and policy review, enable the reviewed Android parser
-   versions and configure matching approved records in the backend's
-   `merchant_sms_templates` collection. Use each template's exact provider,
-   sender ID, and parser version. This collection has no dashboard editing
-   route. Backend records alone do not enable Android detection. Do not trigger
+7. Only after a security and policy review, open Mobile Devices in the merchant
+   dashboard and enable the reviewed Android parser versions under Backend SMS
+   template approvals. The backend accepts only the fixed provider, sender ID,
+   and parser-version combinations listed below; it does not accept arbitrary
+   templates. An active receiver account is also required for each provider.
+   Do not trigger
    the Android runtime permission request until the applicable Google Play
    policy requirements and user disclosure have been reviewed and the user
    explicitly opts in. The receiver uploads only structured

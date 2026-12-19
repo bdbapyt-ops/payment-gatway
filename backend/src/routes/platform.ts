@@ -49,6 +49,20 @@ const API_KEYS = "merchant_api_keys";
 const DEVICES = "merchant_devices";
 const RECEIVER_ACCOUNTS = "merchant_receiver_accounts";
 const TEMPLATES = "merchant_sms_templates";
+const APPROVED_SMS_TEMPLATES = [
+  {
+    id: "bkash-money-received-v1",
+    provider: "BKASH",
+    senderId: "bKash",
+    parserVersion: "bkash-money-received-v1",
+  },
+  {
+    id: "nagad-money-received-v1",
+    provider: "NAGAD",
+    senderId: "NAGAD",
+    parserVersion: "nagad-money-received-v1",
+  },
+] as const;
 const PAYMENTS = "payment_requests";
 const SMS_TRANSACTIONS = "sms_transactions";
 const WEBHOOK_DELIVERIES = "webhook_deliveries";
@@ -61,6 +75,7 @@ const BootstrapSchema = z
 const ApiKeyCreateSchema = z
   .object({ name: z.string().trim().min(1).max(80).optional() })
   .strict();
+const SmsTemplateUpdateSchema = z.object({ active: z.boolean() }).strict();
 const PairingSchema = z
   .object({
     pairingCode: z.string().trim().min(16).max(128),
@@ -359,6 +374,105 @@ export function createPlatformRouter(
         secret: credentials.secret,
         warning:
           "The new secret is shown once. Previous secret is now invalid.",
+      });
+    },
+  );
+
+  router.get("/api/v1/dashboard/sms-templates", async (request, response) => {
+    if (!firestore) return serviceUnavailable(response);
+    const merchantId = await getActiveDashboardMerchant(
+      request,
+      response,
+      dependencies.firebaseAuth,
+      firestore,
+    );
+    if (!merchantId) return;
+    const snapshot = await firestore
+      .collection(TEMPLATES)
+      .where("merchantId", "==", merchantId)
+      .get();
+    return response.status(200).json({
+      templates: APPROVED_SMS_TEMPLATES.map((template) => ({
+        ...template,
+        active: snapshot.docs.some(
+          (document) =>
+            document.get("provider") === template.provider &&
+            document.get("senderId") === template.senderId &&
+            document.get("parserVersion") === template.parserVersion &&
+            document.get("active") === true,
+        ),
+      })),
+    });
+  });
+
+  router.put(
+    "/api/v1/dashboard/sms-templates/:templateId",
+    async (request, response) => {
+      if (!firestore) return serviceUnavailable(response);
+      const merchantId = await getActiveDashboardMerchant(
+        request,
+        response,
+        dependencies.firebaseAuth,
+        firestore,
+      );
+      if (!merchantId) return;
+      const template = APPROVED_SMS_TEMPLATES.find(
+        (item) => item.id === request.params.templateId,
+      );
+      if (!template) {
+        return response
+          .status(404)
+          .json({ error: "sms_template_not_supported" });
+      }
+      const input = SmsTemplateUpdateSchema.safeParse(request.body);
+      if (!input.success) {
+        return response
+          .status(400)
+          .json({ error: "invalid_sms_template_request" });
+      }
+      const matches = await firestore
+        .collection(TEMPLATES)
+        .where("merchantId", "==", merchantId)
+        .where("provider", "==", template.provider)
+        .where("senderId", "==", template.senderId)
+        .where("parserVersion", "==", template.parserVersion)
+        .get();
+      const batch = firestore.batch();
+      const now = FieldValue.serverTimestamp();
+      if (matches.empty) {
+        const documentId = createHash("sha256")
+          .update(`${merchantId}:${template.id}`)
+          .digest("hex");
+        batch.set(firestore.collection(TEMPLATES).doc(documentId), {
+          merchantId,
+          provider: template.provider,
+          senderId: template.senderId,
+          parserVersion: template.parserVersion,
+          active: input.data.active,
+          createdAt: now,
+          updatedAt: now,
+        });
+      } else {
+        for (const document of matches.docs) {
+          batch.set(
+            document.ref,
+            { active: input.data.active, updatedAt: now },
+            { merge: true },
+          );
+        }
+      }
+      await batch.commit();
+      await writeAudit(
+        firestore,
+        merchantId,
+        input.data.active
+          ? "SMS_TEMPLATE_ACTIVATED"
+          : "SMS_TEMPLATE_DEACTIVATED",
+        template.id,
+      );
+      return response.status(200).json({
+        templateId: template.id,
+        active: input.data.active,
       });
     },
   );
