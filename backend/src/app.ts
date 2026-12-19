@@ -75,6 +75,10 @@ export function createApp(
   ) => {
     void request;
     void next;
+    const bodyError = getBodyParserError(error);
+    if (bodyError) {
+      return response.status(bodyError.status).json({ error: bodyError.error });
+    }
     const errorCode =
       typeof error === "object" && error !== null && "code" in error
         ? String(error.code)
@@ -84,11 +88,31 @@ export function createApp(
       error instanceof Error ? error.name : "UnknownError",
       errorCode,
     );
-    response.status(500).json({ error: "internal_server_error" });
+    return response.status(500).json({ error: "internal_server_error" });
   };
   app.use(errorHandler);
 
   return app;
+}
+
+function getBodyParserError(
+  error: unknown,
+): { status: number; error: string } | undefined {
+  if (typeof error !== "object" || error === null || !("type" in error)) {
+    return undefined;
+  }
+  switch (error.type) {
+    case "entity.parse.failed":
+      return { status: 400, error: "invalid_json" };
+    case "entity.too.large":
+      return { status: 413, error: "request_body_too_large" };
+    case "charset.unsupported":
+      return { status: 415, error: "unsupported_charset" };
+    case "encoding.unsupported":
+      return { status: 415, error: "unsupported_content_encoding" };
+    default:
+      return undefined;
+  }
 }
 
 export const firebaseServices = createFirebaseServices(process.env);
