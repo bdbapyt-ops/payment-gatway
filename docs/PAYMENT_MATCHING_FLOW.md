@@ -26,13 +26,19 @@ events.
 3. Send Money, Cash Out, Mobile Recharge, Payment Sent, OTP, unknown
    templates, and personal messages produce no candidate. Message bodies are
    never stored, logged, or uploaded.
-4. Room stores the structured candidate and deduplicates provider plus
-   normalized TRX ID. WorkManager delivers it using a signed device request,
-   network constraints, and exponential backoff. Delivery state survives
-   process recreation.
+4. Room stores each structured candidate before any network request, including
+   while offline. Unique event and provider/TRX indexes prevent duplicate
+   inserts. WorkManager drains due records in batches, uses network constraints
+   and exponential retry delays, and preserves events through process/device
+   restarts. Permanent failures remain in a recoverable local dead-letter state.
 5. The backend validates the strict candidate schema, active authenticated
    device, approved sender/template version, and merchant receiver account.
    Firestore stores structured data only.
+6. A successful backend response explicitly acknowledges the same `eventId`
+   with `success: true`, `status: "accepted"`, and a `duplicate` flag. Android
+   marks an event synced only after validating this acknowledgement. A lost
+   response safely retries the stable event ID; permanent rejection and
+   authentication failures never delete the local record.
 
 ## Order matching and atomicity
 

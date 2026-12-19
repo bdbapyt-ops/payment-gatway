@@ -17,6 +17,7 @@ The dashboard uses:
 - `POST /api/v1/dashboard/bootstrap`
 - `GET /api/v1/dashboard/overview`, `/transactions`, `/api-keys`, `/devices`, `/devices/pairing-codes`, `/receiver-accounts`, `/webhook`, and `/account`
 - `POST /api/v1/dashboard/api-keys`, `/api-keys/:id/revoke`, `/devices/pairing-codes`, and `/devices/:id/revoke`
+- `DELETE /api/v1/dashboard/devices/:id` for permanently removing a revoked device
 - `GET` and `POST /api/v1/dashboard/receiver-accounts`; `GET`, `PATCH`, and `DELETE /api/v1/dashboard/receiver-accounts/:id`
 - `POST /api/v1/dashboard/api-keys/:id/regenerate`
 - `PUT /api/v1/dashboard/webhook`; `PATCH /api/v1/dashboard/account`
@@ -24,6 +25,18 @@ The dashboard uses:
 - `POST /api/v1/payment/create` for server-to-server payment creation
 
 Receiver-account forms send `{ provider, number, label, active, isDefault }`, with `provider` set to `BKASH` or `NAGAD`. API-key creation sends `{ name }`; the list includes `label`, `id`, `status`, `createdAt`, and `lastUsedAt`. Create/regenerate responses return the API key and a one-time secret. Pairing-code GET returns `pairingCodes`; POST returns `pairingCode` and `expiresAt`. Payment methods are read from `overview.activePaymentMethods` when provided.
+
+The Mobile Devices page creates a one-time pairing JSON that can be copied into the Android app:
+
+```json
+{
+  "version": 1,
+  "apiBaseUrl": "https://your-backend.example",
+  "pairingCode": "one-time-code"
+}
+```
+
+The code expires after 10 minutes and can be used once. Keep it private and share it only with the intended device. The dashboard delete action is available only for revoked device records; active devices must be revoked first.
 
 Webhook PUT sends `{ url, enabled }` and includes `rotateSecret: true` only when requested. It never echoes `hasSigningSecret`; a returned `signingSecret` is shown once. Account PATCH sends only `{ businessName, supportEmail? }`, never merchant ID or status.
 

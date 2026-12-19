@@ -1,6 +1,7 @@
 import { getAuth } from "firebase/auth";
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "");
+export const API_BASE_URL = baseUrl ?? "";
 
 export type JsonObject = Record<string, unknown>;
 
@@ -74,6 +75,8 @@ export const api = {
   devices: () => apiRequest<unknown>(`${dashboard}/devices`),
   revokeDevice: (id: string) =>
     apiRequest<unknown>(`${dashboard}/devices/${encodeURIComponent(id)}/revoke`, json("POST", {})),
+  deleteRevokedDevice: (id: string) =>
+    apiRequest<unknown>(`${dashboard}/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   receiverAccounts: () => apiRequest<unknown>(`${dashboard}/receiver-accounts`),
   createReceiverAccount: (body: JsonObject) =>
     apiRequest<unknown>(`${dashboard}/receiver-accounts`, json("POST", body)),

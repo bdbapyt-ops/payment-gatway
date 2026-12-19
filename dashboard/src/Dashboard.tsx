@@ -7,8 +7,16 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { api, asObject, asRows, displayValue, type JsonObject } from "./api";
+import {
+  API_BASE_URL,
+  api,
+  asObject,
+  asRows,
+  displayValue,
+  type JsonObject,
+} from "./api";
 import { useAuth } from "./auth";
+import { createDevicePairingConfigJson } from "./device-pairing";
 import { poishaToBdt } from "./utils";
 
 const navigation = [
@@ -255,24 +263,63 @@ function MobileDevicesPage() {
   const deviceRows = asRows(devices.data, "devices", "items");
   const codeRows = asRows(codes.data, "pairingCodes", "codes", "items");
   const [busy, setBusy] = useState(false);
+  const [deviceActionId, setDeviceActionId] = useState("");
   const [error, setError] = useState("");
-  const [createdCode, setCreatedCode] = useState<unknown>(null);
+  const [message, setMessage] = useState("");
+  const [createdConfig, setCreatedConfig] = useState("");
+  const [createdExpiresAt, setCreatedExpiresAt] = useState("");
 
   async function createCode() {
-    setBusy(true); setError(""); setCreatedCode(null);
+    setBusy(true); setError(""); setMessage(""); setCreatedConfig("");
     try {
       const value = await api.createPairingCode();
-      setCreatedCode(value);
+      const response = asObject(value);
+      const pairingCode = typeof response.pairingCode === "string"
+        ? response.pairingCode
+        : "";
+      setCreatedConfig(createDevicePairingConfigJson(API_BASE_URL, pairingCode));
+      setCreatedExpiresAt(
+        typeof response.expiresAt === "string" ? response.expiresAt : "",
+      );
       codes.reload();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not create a pairing code."); }
     finally { setBusy(false); }
   }
 
+  async function copyPairingConfig() {
+    try {
+      await navigator.clipboard.writeText(createdConfig);
+      setMessage("Pairing JSON copied. It contains a one-time code; share it only with the intended device.");
+    } catch {
+      setMessage("Copy was unavailable. Select and copy the pairing JSON manually.");
+    }
+  }
+
   async function revoke(row: JsonObject) {
     const id = row.id ?? row.deviceId;
     if (id === undefined || id === null) return;
-    try { await api.revokeDevice(String(id)); devices.reload(); }
+    setDeviceActionId(String(id)); setError(""); setMessage("");
+    try {
+      await api.revokeDevice(String(id));
+      setMessage("Device revoked.");
+      devices.reload();
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Could not revoke device."); }
+    finally { setDeviceActionId(""); }
+  }
+
+  async function deleteRevokedDevice(row: JsonObject) {
+    const id = row.id ?? row.deviceId;
+    if (id === undefined || id === null) return;
+    if (!window.confirm("Permanently delete this revoked device record? This cannot be undone.")) return;
+    setDeviceActionId(String(id)); setError(""); setMessage("");
+    try {
+      await api.deleteRevokedDevice(String(id));
+      setMessage("Revoked device record deleted.");
+      devices.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete the revoked device.");
+    } finally { setDeviceActionId(""); }
   }
 
   function connectionStatus(value: unknown): string {
@@ -286,7 +333,20 @@ function MobileDevicesPage() {
     <>
       <PageTitle title="Mobile Devices" description="Pair and manage devices registered to this merchant." actions={<button className="button primary" disabled={busy} onClick={() => void createCode()}>{busy ? "Generating…" : "Generate pairing code"}</button>} />
       {error && <p className="alert" role="alert">{error}</p>}
-      {createdCode !== null && <section className="panel"><h2>New pairing code</h2><JsonPanel data={createdCode} /><p className="muted">Share this code only with the intended device operator.</p></section>}
+      {message && <p className="muted" role="status">{message}</p>}
+      {createdConfig && (
+        <section className="panel">
+          <h2>Device pairing JSON</h2>
+          <pre className="json-panel">{createdConfig}</pre>
+          <div className="button-group">
+            <button className="button secondary" onClick={() => void copyPairingConfig()}>
+              Copy pairing JSON
+            </button>
+          </div>
+          {createdExpiresAt && <p className="muted">One-time code expires at {createdExpiresAt}.</p>}
+          <p className="muted">Share only with the intended device operator. The code can be used once.</p>
+        </section>
+      )}
       <section className="panel">
         <h2>Pairing codes</h2><ResourceState resource={codes} />
         {!codes.loading && !codes.error && <DataTable rows={codeRows} emptyMessage="No pairing codes were returned." />}
@@ -306,7 +366,22 @@ function MobileDevicesPage() {
               <span>Registration status: {displayValue(row.status)}</span>
             </div>
             {row.status === "ACTIVE" && (
-              <button className="button danger" onClick={() => void revoke(row)}>Revoke</button>
+              <button
+                className="button danger"
+                disabled={Boolean(deviceActionId)}
+                onClick={() => void revoke(row)}
+              >
+                {deviceActionId === String(row.id ?? row.deviceId) ? "Revoking…" : "Revoke"}
+              </button>
+            )}
+            {row.status === "REVOKED" && (
+              <button
+                className="button danger"
+                disabled={Boolean(deviceActionId)}
+                onClick={() => void deleteRevokedDevice(row)}
+              >
+                {deviceActionId === String(row.id ?? row.deviceId) ? "Deleting…" : "Delete"}
+              </button>
             )}
           </div>
         ))}
@@ -523,6 +598,7 @@ const docsRoutes = [
   ["GET, POST", "/api/v1/dashboard/devices/pairing-codes"],
   ["GET", "/api/v1/dashboard/devices"],
   ["POST", "/api/v1/dashboard/devices/:id/revoke"],
+  ["DELETE", "/api/v1/dashboard/devices/:id (revoked devices only)"],
   ["GET, POST", "/api/v1/dashboard/receiver-accounts"],
   ["GET", "/api/v1/dashboard/receiver-accounts/:id"],
   ["PATCH, DELETE", "/api/v1/dashboard/receiver-accounts/:id"],

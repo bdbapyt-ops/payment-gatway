@@ -23,7 +23,10 @@ import {
   normalizeAccountNumber,
   type PlatformProvider,
 } from "../domain/platform.js";
-import { PaymentMatchingService } from "../services/payment-matching.service.js";
+import {
+  formatCandidateAcknowledgement,
+  PaymentMatchingService,
+} from "../services/payment-matching.service.js";
 import {
   type ApprovedSmsTemplateRegistry,
   normalizeTrxId,
@@ -530,6 +533,28 @@ export function createPlatformRouter(
       return response.status(204).end();
     },
   );
+
+  router.delete("/api/v1/dashboard/devices/:id", async (request, response) => {
+    if (!firestore) return serviceUnavailable(response);
+    const merchantId = await getActiveDashboardMerchant(
+      request,
+      response,
+      dependencies.firebaseAuth,
+      firestore,
+    );
+    if (!merchantId) return;
+    const deviceRef = firestore.collection(DEVICES).doc(request.params.id);
+    const device = await deviceRef.get();
+    if (!device.exists || device.get("merchantId") !== merchantId) {
+      return response.status(404).json({ error: "device_not_found" });
+    }
+    if (device.get("status") !== "REVOKED") {
+      return response.status(409).json({ error: "device_must_be_revoked" });
+    }
+    await deviceRef.delete();
+    await writeAudit(firestore, merchantId, "DEVICE_DELETED", deviceRef.id);
+    return response.status(204).end();
+  });
 
   router.get(
     "/api/v1/dashboard/receiver-accounts",
@@ -1259,15 +1284,13 @@ export function createPlatformRouter(
           );
         }
       }
+      const acknowledgement = formatCandidateAcknowledgement(
+        input.data.eventId,
+        result,
+      );
       return response
-        .status(
-          result.status === "REJECTED"
-            ? 400
-            : result.status === "PENDING_REVIEW"
-              ? 422
-              : 200,
-        )
-        .json(result);
+        .status(acknowledgement.httpStatus)
+        .json(acknowledgement.body);
     },
   );
 

@@ -80,6 +80,7 @@ export interface PaymentMatchingRepository {
         readonly transactionId?: string;
         readonly paymentId?: string;
       }
+    | { readonly kind: "conflict" }
     | { readonly kind: "unauthorized" }
   >;
   matchOrder(

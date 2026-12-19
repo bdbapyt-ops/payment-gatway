@@ -33,8 +33,10 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         readonly transactionId?: string;
         readonly paymentId?: string;
       }
+    | { readonly kind: "conflict" }
     | { readonly kind: "unauthorized" }
   > {
+    const fingerprint = getCandidateFingerprint(candidate);
     const transactionId = getTransactionDocumentId(
       device.merchantId,
       candidate.provider,
@@ -83,6 +85,30 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         return { kind: "unauthorized" };
       }
       if (existing.exists) {
+        const existingEventTransactionId = existingEvent.get("transactionId");
+        const existingEventFingerprint = existingEvent.get("fingerprint");
+        const existingFingerprint = existing.get("idempotencyHash");
+        if (
+          existing.get("amountPoisha") !== candidate.amountPoisha ||
+          existing.get("receiverAccount") !== candidate.receiverAccount ||
+          (existing.get("eventId") === candidate.eventId &&
+            typeof existingFingerprint === "string" &&
+            existingFingerprint !== fingerprint) ||
+          (existingEvent.exists &&
+            (existingEventTransactionId !== transactionId ||
+              (typeof existingEventFingerprint === "string" &&
+                existingEventFingerprint !== fingerprint)))
+        ) {
+          return { kind: "conflict" };
+        }
+        if (!existingEvent.exists) {
+          transaction.create(eventRef, {
+            merchantId: device.merchantId,
+            transactionId,
+            fingerprint,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
         transaction.create(
           auditRef,
           createAuditRecord(
@@ -104,7 +130,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         };
       }
       if (existingEvent.exists) {
-        return { kind: "duplicate" };
+        return { kind: "conflict" };
       }
 
       const [possiblePayment] = pendingPayments.docs;
@@ -141,6 +167,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
         smsReceivedAt: candidate.smsReceivedAt,
         deviceId: device.deviceId,
         parserVersion: candidate.parserVersion,
+        idempotencyHash: fingerprint,
         status: matchingPayment ? "SMS_MATCHED" : "AVAILABLE",
         verificationMethod: "SMS_TEMPLATE_VALIDATION",
         paymentId: matchingPayment?.id ?? null,
@@ -157,6 +184,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
       transaction.create(eventRef, {
         merchantId: device.merchantId,
         transactionId,
+        fingerprint,
         createdAt: FieldValue.serverTimestamp(),
       });
       if (matchingPayment) {
@@ -171,6 +199,7 @@ export class FirestorePaymentRepository implements PaymentMatchingRepository {
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
+
       transaction.create(
         auditRef,
         createAuditRecord(
@@ -382,6 +411,24 @@ export function getTransactionDocumentId(
 ): string {
   const uniqueKey = `${merchantId}:${provider}:${normalizeTrxId(trxId)}`;
   return createHash("sha256").update(uniqueKey).digest("hex");
+}
+
+function getCandidateFingerprint(candidate: ResolvedSmsCandidate): string {
+  const stableCandidate = {
+    provider: candidate.provider,
+    eventType: candidate.eventType,
+    senderId: candidate.senderId,
+    amountPoisha: candidate.amountPoisha,
+    currency: candidate.currency,
+    normalizedTrxId: normalizeTrxId(candidate.trxId),
+    receiverAccount: candidate.receiverAccount,
+    senderAccount: candidate.senderAccount ?? null,
+    smsReceivedAt: candidate.smsReceivedAt,
+    parserVersion: candidate.parserVersion,
+  };
+  return createHash("sha256")
+    .update(JSON.stringify(stableCandidate))
+    .digest("hex");
 }
 
 function createAuditRecord(

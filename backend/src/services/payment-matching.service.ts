@@ -55,6 +55,9 @@ export class PaymentMatchingService {
     if (result.kind === "unauthorized") {
       return { status: "REJECTED", reason: "device_not_authorized" };
     }
+    if (result.kind === "conflict") {
+      return { status: "REJECTED", reason: "event_id_conflict" };
+    }
     if (result.kind === "duplicate") {
       return {
         status: "DUPLICATE",
@@ -98,4 +101,51 @@ export class PaymentMatchingService {
       trxId.trim(),
     );
   }
+}
+
+export function formatCandidateAcknowledgement(
+  eventId: string,
+  result: PaymentMatchingResult,
+): {
+  readonly httpStatus: number;
+  readonly body: Record<string, unknown>;
+} {
+  if (
+    result.status === "RECORDED" ||
+    result.status === "SMS_MATCHED" ||
+    result.status === "DUPLICATE"
+  ) {
+    return {
+      httpStatus: 200,
+      body: {
+        success: true,
+        eventId,
+        status: "accepted",
+        duplicate: result.status === "DUPLICATE",
+        ...(result.status === "SMS_MATCHED"
+          ? { matchingStatus: "SMS_MATCHED" }
+          : {}),
+        ...(result.transactionId === undefined
+          ? {}
+          : { transactionId: result.transactionId }),
+        ...(result.paymentId === undefined
+          ? {}
+          : { paymentId: result.paymentId }),
+      },
+    };
+  }
+  return {
+    httpStatus:
+      result.status === "PENDING_REVIEW"
+        ? 422
+        : result.reason === "event_id_conflict"
+          ? 409
+          : 400,
+    body: {
+      success: false,
+      eventId,
+      status: "rejected",
+      reason: result.reason ?? "candidate_rejected",
+    },
+  };
 }

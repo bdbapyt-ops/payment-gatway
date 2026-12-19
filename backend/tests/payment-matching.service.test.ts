@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ConfiguredReceiverAccountRegistry } from "../src/config/receiver-accounts.js";
 import { getTransactionDocumentId } from "../src/repositories/firestore-payment.repository.js";
-import { PaymentMatchingService } from "../src/services/payment-matching.service.js";
+import {
+  formatCandidateAcknowledgement,
+  PaymentMatchingService,
+} from "../src/services/payment-matching.service.js";
 import {
   normalizeTrxId,
   type ApprovedSmsTemplateRegistry,
@@ -162,6 +165,55 @@ describe("PaymentMatchingService", () => {
 
     expect(first.status).toBe("RECORDED");
     expect(duplicate.status).toBe("DUPLICATE");
+    expect(harness.repository.records).toHaveLength(1);
+  });
+
+  it("returns an explicit idempotent accepted acknowledgement for retries", async () => {
+    const harness = createHarness();
+    const device = { deviceId: "test-device", merchantId: "merchant-test" };
+    const first = await harness.service.recordCandidate(candidate, device);
+    const retry = await harness.service.recordCandidate(candidate, device);
+
+    expect(formatCandidateAcknowledgement(candidate.eventId, first)).toEqual({
+      httpStatus: 200,
+      body: expect.objectContaining({
+        success: true,
+        eventId: candidate.eventId,
+        status: "accepted",
+        duplicate: false,
+      }),
+    });
+    expect(formatCandidateAcknowledgement(candidate.eventId, retry)).toEqual({
+      httpStatus: 200,
+      body: expect.objectContaining({
+        success: true,
+        eventId: candidate.eventId,
+        status: "accepted",
+        duplicate: true,
+      }),
+    });
+  });
+
+  it("rejects reuse of an event ID for a different transaction", async () => {
+    const harness = createHarness();
+    const device = { deviceId: "test-device", merchantId: "merchant-test" };
+    await harness.service.recordCandidate(candidate, device);
+
+    const conflicting = await harness.service.recordCandidate(
+      { ...candidate, trxId: "DIFFERENT_TEST_TRX" },
+      device,
+    );
+
+    expect(conflicting).toMatchObject({
+      status: "REJECTED",
+      reason: "event_id_conflict",
+    });
+    expect(
+      formatCandidateAcknowledgement(candidate.eventId, conflicting),
+    ).toMatchObject({
+      httpStatus: 409,
+      body: { success: false, status: "rejected" },
+    });
     expect(harness.repository.records).toHaveLength(1);
   });
 
@@ -380,6 +432,7 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
         readonly paymentId?: string;
       }
     | { readonly kind: "duplicate"; readonly transactionId?: string }
+    | { readonly kind: "conflict" }
     | { readonly kind: "unauthorized" }
   > {
     if (!this.deviceActive) return { kind: "unauthorized" };
@@ -389,6 +442,18 @@ class InMemoryPaymentMatchingRepository implements PaymentMatchingRepository {
     }
 
     const key = `${device.merchantId}:${smsCandidate.provider}:${normalizeTrxId(smsCandidate.trxId)}`;
+    const priorEvent = this.records.find(
+      (record) => record.eventId === smsCandidate.eventId,
+    );
+    if (
+      priorEvent &&
+      (priorEvent.provider !== smsCandidate.provider ||
+        normalizeTrxId(priorEvent.trxId) !==
+          normalizeTrxId(smsCandidate.trxId) ||
+        priorEvent.amountPoisha !== smsCandidate.amountPoisha)
+    ) {
+      return { kind: "conflict" };
+    }
     if (this.candidatesByKey.has(key)) {
       return { kind: "duplicate" };
     }
